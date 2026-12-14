@@ -46,7 +46,7 @@ autoGearbox     = 1
 
 # Tires (rear mu slightly lower => lift-off oversteer)
 muFront         = 1.05
-muRear          = 1.00
+muRear          = 0.92
 tirePeakSlip    = 0.11
 tireCurvature    = 1.30
 tireLoadSensitivity = 0.10
