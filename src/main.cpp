@@ -4,8 +4,10 @@
 #include "camera.h"
 #include "input.h"
 #include "physics.h"
+#include "track.h"
 
 #include "raylib.h"
+#include "raymath.h"
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -24,11 +26,20 @@ int main()
         CloseWindow();
         return 1;
     }
+    Track track{};
+    if (!LoadTrack("assets/tracks/gp_ring.track", track, err)) {
+        printf("Failed to load track: %s\n", err.c_str());
+        CloseWindow();
+        return 1;
+    }
     CarMeshes meshes = BuildCarMeshes(params);
     CarState car{};
-    car.pos = { 0.0f, 0.0f, 0.0f };
+    float startYaw = 0.0f;
+    car.pos = TrackStartPose(track, startYaw);
+    car.yaw = startYaw;
     CameraRig rig;
     CameraInit(rig, car.pos);
+    Material trackMat = {};
 
     InputState in{};
     DriverControls cmd{};
@@ -69,6 +80,12 @@ int main()
         prevPos = car.pos;
         prevYaw = car.yaw;
         while (accumulator >= physicsDt) {
+            TrackQuery q = QueryTrack(track, car.pos, -1);
+            if (q.valid) {
+                params.surfaceMuScale = q.muScale;
+                params.surfaceDragScale = q.dragScale;
+                params.surfaceRollScale = q.rollScale;
+            }
             PhysicsStep(params, car, cmd, physicsDt);
             accumulator -= physicsDt;
         }
@@ -92,7 +109,7 @@ int main()
         BeginMode3D(cam);
         DrawPlane((Vector3){ 0, 0, 0 }, (Vector2){ 2000, 2000 },
                   (Color){ 74, 130, 60, 255 });
-        DrawGrid(100, 10.0f);
+        DrawMesh(track.roadMesh, trackMat, MatrixIdentity());
         CarState rCar = car;
         rCar.pos = rPos;
         rCar.yaw = rYaw;
@@ -107,6 +124,7 @@ int main()
     }
 
     UnloadCarMeshes(meshes);
+    UnloadTrack(track);
     CloseWindow();
     return 0;
 }
