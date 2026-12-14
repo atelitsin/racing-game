@@ -1,0 +1,67 @@
+# Porsche-like RWD coupe. Light oversteer on lift-off, predictable breakaway.
+# Format: key = value (one per line), '#' comments.
+
+name = porsche_like
+
+# Mass [kg] and geometry [m]
+mass            = 1150
+wheelbase       = 2.35
+lf              = 1.05      # CG -> front axle
+lr              = 1.30      # CG -> rear axle (rear-biased mass -> oversteer)
+cgHeight        = 0.42
+wheelRadius     = 0.32
+frontTrack      = 1.50
+rearTrack       = 1.52
+bodyWidth       = 1.75
+bodyLength      = 4.10
+bodyHeight      = 0.50
+bodyColor       = 190 40 40 255
+cabinColor      = 40 40 50 255
+wheelColor      = 25 25 25 255
+
+# Engine (flat-six character: strong midrange)
+idleRpm         = 850
+maxRpm          = 7200
+revLimiterRpm  = 6800
+torque = 1000   90
+torque = 2000   150
+torque = 3000   210
+torque = 4000   260
+torque = 5000   290
+torque = 6000   300
+torque = 6800   280
+torque = 7200   240
+
+# Gearbox: 5-speed manual-style
+gear = 3.30
+gear = 2.10
+gear = 1.50
+gear = 1.15
+gear = 0.92
+finalDrive      = 3.64
+shiftUpRpm      = 6400
+shiftDownRpm    = 2200
+shiftTime       = 0.12
+autoGearbox     = 1
+
+# Tires (rear mu slightly lower => lift-off oversteer)
+muFront         = 1.05
+muRear          = 1.00
+tirePeakSlip    = 0.11
+tireCurvature    = 1.30
+tireLoadSensitivity = 0.10
+
+# Brakes / ABS
+brakeTorque     = 9500
+brakeBiasFront  = 0.62
+abs             = 1
+
+# Aero & resistance
+drag            = 0.70
+rollingResistance = 0.013
+downforce       = 0.0
+
+# Steering
+maxSteerAngle   = 0.50
+steerSpeedRef   = 55
+lateralLoadTransfer = 0.10

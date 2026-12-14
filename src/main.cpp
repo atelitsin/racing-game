@@ -1,40 +1,112 @@
-// M0 skeleton: window + fixed-timestep game loop.
+// Racing game — entry point and main loop.
+// Fixed-timestep physics (120 Hz) + render interpolation.
+#include "car.h"
+#include "camera.h"
+#include "input.h"
+#include "physics.h"
+
 #include "raylib.h"
+#include <cmath>
+#include <cstdio>
+#include <string>
 
 int main()
 {
-    InitWindow(1280, 720, "Racing Game");
+    InitWindow(1280, 720, "Racing — M1");
     SetTargetFPS(60);
+    SetExitKey(KEY_NULL); // Esc handled by input module
 
-    const float physicsHz = 120.0f;
-    const float physicsDt = 1.0f / physicsHz;
+    // ---- data ----
+    CarParams params{};
+    std::string err;
+    if (!LoadCarParams("assets/cars/porsche_like.car", params, err)) {
+        printf("Failed to load car: %s\n", err.c_str());
+        CloseWindow();
+        return 1;
+    }
+    CarMeshes meshes = BuildCarMeshes(params);
+    CarState car{};
+    car.pos = { 0.0f, 0.0f, 0.0f };
+    CameraRig rig;
+    CameraInit(rig, car.pos);
+
+    InputState in{};
+    DriverControls cmd{};
+    cmd.autoGearbox = params.autoGearbox;
+
+    // ---- loop ----
+    const float physicsDt = 1.0f / 120.0f;
     float accumulator = 0.0f;
     float prevTime = GetTime();
 
-    while (!WindowShouldClose())
-    {
+    // for render interpolation
+    Vector3 prevPos = car.pos;
+    float prevYaw = car.yaw;
+
+    bool quit = false;
+    while (!quit && !WindowShouldClose()) {
         float now = GetTime();
         float frameTime = now - prevTime;
         prevTime = now;
-        if (frameTime > 0.25f) frameTime = 0.25f; // avoid spiral of death
+        if (frameTime > 0.25f) frameTime = 0.25f;
         accumulator += frameTime;
 
-        while (accumulator >= physicsDt)
-        {
-            // physics step placeholder
+        UpdateInput(in);
+        cmd.throttle = in.throttle;
+        cmd.brake = in.brake;
+        cmd.steer = in.steer;
+        cmd.handbrake = in.handbrake;
+        cmd.gearUp = in.gearUp;
+        cmd.gearDown = in.gearDown;
+
+        if (in.back) quit = true;
+
+        if (in.cameraToggle) {
+            rig.mode = (CamMode)((int)rig.mode + 1 == (int)CamMode::Count
+                                        ? 0 : (int)rig.mode + 1);
+        }
+
+        prevPos = car.pos;
+        prevYaw = car.yaw;
+        while (accumulator >= physicsDt) {
+            PhysicsStep(params, car, cmd, physicsDt);
             accumulator -= physicsDt;
         }
-        float alpha = accumulator / physicsDt; // interpolation factor (unused yet)
-        (void)alpha;
+        cmd.gearUp = cmd.gearDown = false;
+
+        float alpha = accumulator / physicsDt;
+        Vector3 rPos = { prevPos.x + (car.pos.x - prevPos.x) * alpha,
+                         prevPos.y,
+                         prevPos.z + (car.pos.z - prevPos.z) * alpha };
+        // yaw interpolation (shortest arc)
+        float dyaw = car.yaw - prevYaw;
+        while (dyaw > PI) dyaw -= 2 * PI;
+        while (dyaw < -PI) dyaw += 2 * PI;
+        float rYaw = prevYaw + dyaw * alpha;
+
+        CameraUpdate(rig, rPos, rYaw, car.vx, car.accelLong, frameTime);
+        Camera3D cam = GetCamera(rig);
 
         BeginDrawing();
-        ClearBackground(RAYWHITE);
-        DrawText("M0 skeleton - press ESC to exit", 20, 20, 20, DARKGRAY);
-        EndDrawing();
+        ClearBackground((Color){ 135, 180, 235, 255 });
+        BeginMode3D(cam);
+        DrawPlane((Vector3){ 0, 0, 0 }, (Vector2){ 2000, 2000 },
+                  (Color){ 74, 130, 60, 255 });
+        DrawGrid(100, 10.0f);
+        CarState rCar = car;
+        rCar.pos = rPos;
+        rCar.yaw = rYaw;
+        DrawCar(meshes, rCar, params);
+        EndMode3D();
 
-        if (IsKeyPressed(KEY_ESCAPE)) break;
+        DrawText(TextFormat("%.0f km/h", car.speedKmh()), 20, 20, 32, DARKBLUE);
+        DrawText(TextFormat("Gear %d  %.0f rpm", car.gear, car.rpm), 20, 56, 20, DARKGRAY);
+        DrawText(TextFormat("cam: %s  [C] cycle  [Esc] quit",
+                            CamModeName(rig.mode)), 20, 690, 16, DARKGRAY);
+        EndDrawing();
     }
 
+    UnloadCarMeshes(meshes);
     CloseWindow();
     return 0;
 }
