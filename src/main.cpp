@@ -16,11 +16,29 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "raymath.h"
 #pragma GCC diagnostic pop
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace {
+
+// Collect every *.track file in the given folder, sorted by name.
+// Adding a new track = dropping a file in assets/tracks; no code changes needed.
+std::vector<std::string> ListTracks(const std::string& dir)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return out;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (e.is_regular_file() && e.path().extension() == ".track")
+            out.push_back(e.path().string());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
 
 // Park the car on the grid and reset interpolation/camera state.
 void ResetCarToStart(CarState& car, const Track& track, CameraRig& rig)
@@ -85,8 +103,15 @@ int main()
         CloseWindow();
         return 1;
     }
+    std::vector<std::string> trackFiles = ListTracks("assets/tracks");
+    if (trackFiles.empty()) {
+        printf("No .track files found in assets/tracks\n");
+        CloseWindow();
+        return 1;
+    }
+    size_t trackIndex = 0;
     Track track{};
-    if (!LoadTrack("assets/tracks/gp_ring.track", track, err)) {
+    if (!LoadTrack(trackFiles[trackIndex], track, err)) {
         printf("Failed to load track: %s\n", err.c_str());
         CloseWindow();
         return 1;
@@ -162,6 +187,24 @@ int main()
         if (in.cameraToggle) {
             rig.mode = (CamMode)((int)rig.mode + 1 == (int)CamMode::Count
                                          ? 0 : (int)rig.mode + 1);
+        }
+        // Menu: T cycles through all .track files found on disk.
+        if (in.cycleTrack && session.phase == Phase::Menu && trackFiles.size() > 1) {
+            Track next{};
+            std::string nextErr;
+            size_t nextIndex = (trackIndex + 1) % trackFiles.size();
+            if (LoadTrack(trackFiles[nextIndex], next, nextErr)) {
+                UnloadTrack(track);
+                track = next;
+                trackIndex = nextIndex;
+                session.totalSamples = (int)track.samples.size();
+                session.record = 0.0f;
+                LoadBestLap(track.name, session.record);
+                hint = -1;
+            } else {
+                printf("Failed to load track %s: %s\n",
+                       trackFiles[nextIndex].c_str(), nextErr.c_str());
+            }
         }
         if (in.reset && session.phase == Phase::Racing) {
             RespawnOnTrack(car, track);

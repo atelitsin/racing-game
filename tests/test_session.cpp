@@ -24,6 +24,12 @@ int main()
     assert(N > 100);
     printf("OK: track loaded, %d samples, %.0f m\n", N, track.length);
 
+    Track oval{};
+    assert(LoadTrack("assets/tracks/oval.track", oval, err));
+    assert((int)oval.samples.size() > 100);
+    printf("OK: second track loads by file drop only, %.0f m\n", oval.length);
+    UnloadTrack(oval);
+
     GameSession s{};
     s.totalSamples = N;
     LoadBestLap(track.name, s.record);

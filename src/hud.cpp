@@ -160,8 +160,8 @@ void DrawMenuScreen(int selection, const std::string& trackName, float record,
     }
 
     const char* hints = gamepad
-        ? "D-pad: navigate    A: select    Start: quit"
-        : "W/S or arrows: navigate    Enter: select    Esc: quit";
+        ? "D-pad: navigate    A: select    Start: quit    B: next track"
+        : "W/S or arrows: navigate    Enter: select    Esc: quit    T: next track";
     DrawText(hints, screenW / 2 - TextLength(hints) * 4, screenH - 48, 16, kTextDim);
 }
 

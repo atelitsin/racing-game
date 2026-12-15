@@ -1,0 +1,17 @@
+# oval.track — quick speedbowl-style oval, ~1.1 km (added via file drop only)
+# Format: key = value; point = x z [y] [width]
+name = oval
+width = 14
+start = 0
+point = 0.0 0.0
+point = 60.0 0.0
+point = 120.0 40.0
+point = 140.0 110.0
+point = 120.0 180.0
+point = 60.0 220.0
+point = 0.0 220.0
+point = -60.0 220.0
+point = -120.0 180.0
+point = -140.0 110.0
+point = -120.0 40.0
+point = -60.0 0.0

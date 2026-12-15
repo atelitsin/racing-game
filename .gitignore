@@ -1,5 +1,5 @@
 build/
 build-*/
 .cache/
-.DS_Storebuild/
-tests/build
+.DS_Store
+tests/build/

@@ -15,6 +15,7 @@ struct InputState {
     bool reset = false;      // R key / gamepad Y
     bool navUp = false;      // W/Up key, gamepad D-pad up (menu navigation)
     bool navDown = false;    // S/Down key, gamepad D-pad down (menu navigation)
+    bool cycleTrack = false; // T key / gamepad D-pad right (menu: next track)
     bool gamepad = false;    // analog input seen this frame
 };
 
