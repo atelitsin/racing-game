@@ -126,7 +126,9 @@ int main()
     CarState car{};
     CameraRig rig;
     ResetCarToStart(car, track, rig);
-    Material trackMat = {};
+    // NOTE: a zero-init Material has shader.locs == NULL; raylib's DrawMesh
+    // dereferences it unconditionally, so we must use a real default material.
+    Material trackMat = LoadMaterialDefault();
 
     InputState in{};
     DriverControls cmd{};
@@ -306,6 +308,7 @@ int main()
 
     UnloadCarMeshes(meshes);
     UnloadTrack(track);
+    UnloadMaterial(trackMat);
     CloseWindow();
     return 0;
 }
