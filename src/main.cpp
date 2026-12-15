@@ -1,22 +1,81 @@
 // Racing game — entry point and main loop.
 // Fixed-timestep physics (120 Hz) + render interpolation.
-#include "car.h"
+// State machine: Menu -> Countdown -> Racing -> Finished -> Menu.
 #include "camera.h"
+#include "car.h"
+#include "gamestate.h"
+#include "hud.h"
 #include "input.h"
 #include "physics.h"
+#include "storage.h"
 #include "track.h"
 
 #include "raylib.h"
+// raymath.h itself triggers -Wmissing-field-initializers; not our code, silence around the include.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "raymath.h"
+#pragma GCC diagnostic pop
 #include <cmath>
 #include <cstdio>
 #include <string>
 
+namespace {
+
+// Park the car on the grid and reset interpolation/camera state.
+void ResetCarToStart(CarState& car, const Track& track, CameraRig& rig)
+{
+    float yaw = 0.0f;
+    car.pos = TrackStartPose(track, yaw);
+    car.yaw = yaw;
+    car.roll = 0.0f;
+    car.pitch = 0.0f;
+    car.steerAngle = 0.0f;
+    car.steerTarget = 0.0f;
+    car.vx = 0.0f;
+    car.vy = 0.0f;
+    car.yawRate = 0.0f;
+    car.rpm = 0.0f;
+    car.gear = 1;
+    car.wheelSpin = 0.0f;
+    car.wheelSlip = 0.0f;
+    car.shiftTimer = 0.0f;
+    car.accelLong = 0.0f;
+    car.accelLat = 0.0f;
+    CameraInit(rig, car.pos);
+}
+
+// Respawn the car at its nearest track sample, pointing along the tangent.
+void RespawnOnTrack(CarState& car, const Track& track)
+{
+    TrackQuery q = QueryTrack(track, car.pos, -1);
+    if (!q.valid) return;
+    const TrackSample& s = track.samples[q.sampleIndex];
+    car.pos = s.pos;
+    car.yaw = atan2f(s.tangent.x, s.tangent.z);
+    car.roll = 0.0f;
+    car.pitch = 0.0f;
+    car.steerAngle = 0.0f;
+    car.steerTarget = 0.0f;
+    car.vx = 0.0f;
+    car.vy = 0.0f;
+    car.yawRate = 0.0f;
+    car.rpm = 0.0f;
+    car.gear = 1;
+    car.wheelSpin = 0.0f;
+    car.wheelSlip = 0.0f;
+    car.shiftTimer = 0.0f;
+    car.accelLong = 0.0f;
+    car.accelLat = 0.0f;
+}
+
+} // namespace
+
 int main()
 {
-    InitWindow(1280, 720, "Racing — M1");
+    InitWindow(1280, 720, "Racing");
     SetTargetFPS(60);
-    SetExitKey(KEY_NULL); // Esc handled by input module
+    SetExitKey(KEY_NULL); // Esc handled by the state machine
 
     // ---- data ----
     CarParams params{};
@@ -33,12 +92,15 @@ int main()
         return 1;
     }
     CarMeshes meshes = BuildCarMeshes(params);
+
+    // ---- session state ----
+    GameSession session{};
+    session.totalSamples = (int)track.samples.size();
+    LoadBestLap(track.name, session.record);
+
     CarState car{};
-    float startYaw = 0.0f;
-    car.pos = TrackStartPose(track, startYaw);
-    car.yaw = startYaw;
     CameraRig rig;
-    CameraInit(rig, car.pos);
+    ResetCarToStart(car, track, rig);
     Material trackMat = {};
 
     InputState in{};
@@ -49,49 +111,85 @@ int main()
     const float physicsDt = 1.0f / 120.0f;
     float accumulator = 0.0f;
     float prevTime = GetTime();
+    int hint = -1; // nearest-sample hint for track queries
 
     // for render interpolation
     Vector3 prevPos = car.pos;
     float prevYaw = car.yaw;
 
-    bool quit = false;
-    while (!quit && !WindowShouldClose()) {
+    while (!WindowShouldClose() && !session.quitRequested) {
         float now = GetTime();
         float frameTime = now - prevTime;
         prevTime = now;
         if (frameTime > 0.25f) frameTime = 0.25f;
-        accumulator += frameTime;
 
         UpdateInput(in);
-        cmd.throttle = in.throttle;
-        cmd.brake = in.brake;
-        cmd.steer = in.steer;
-        cmd.handbrake = in.handbrake;
-        cmd.gearUp = in.gearUp;
-        cmd.gearDown = in.gearDown;
 
-        if (in.back) quit = true;
+        // ---- game state machine ----
+        TrackQuery frameQuery = QueryTrack(track, car.pos, hint);
+        if (frameQuery.valid) hint = frameQuery.sampleIndex;
+        SessionTick(session, in, hint, frameTime);
 
-        if (in.cameraToggle) {
-            rig.mode = (CamMode)((int)rig.mode + 1 == (int)CamMode::Count
-                                        ? 0 : (int)rig.mode + 1);
+        if (session.enterRaceRequested) {
+            ResetCarToStart(car, track, rig);
+            prevPos = car.pos;
+            prevYaw = car.yaw;
+            accumulator = 0.0f;
+            hint = track.startSample;
+        }
+        if (session.lapJustCompleted) {
+            if (session.record <= 0.0f || session.lastLap < session.record) {
+                session.record = session.lastLap;
+                session.newRecord = true;
+                SaveBestLap(track.name, session.record);
+            } else {
+                session.newRecord = false;
+            }
         }
 
+        // ---- input -> driver commands ----
+        cmd.throttle = cmd.brake = cmd.steer = 0.0f;
+        cmd.handbrake = false;
+        cmd.gearUp = cmd.gearDown = false;
+        if (session.phase == Phase::Racing) {
+            cmd.throttle = in.throttle;
+            cmd.brake = in.brake;
+            cmd.steer = in.steer;
+            cmd.handbrake = in.handbrake;
+            cmd.gearUp = in.gearUp;
+            cmd.gearDown = in.gearDown;
+        }
+        if (in.cameraToggle) {
+            rig.mode = (CamMode)((int)rig.mode + 1 == (int)CamMode::Count
+                                         ? 0 : (int)rig.mode + 1);
+        }
+        if (in.reset && session.phase == Phase::Racing) {
+            RespawnOnTrack(car, track);
+            prevPos = car.pos;
+            prevYaw = car.yaw;
+        }
+
+        // ---- physics (Racing phase only, fixed 120 Hz) ----
         prevPos = car.pos;
         prevYaw = car.yaw;
-        while (accumulator >= physicsDt) {
-            TrackQuery q = QueryTrack(track, car.pos, -1);
-            if (q.valid) {
-                params.surfaceMuScale = q.muScale;
-                params.surfaceDragScale = q.dragScale;
-                params.surfaceRollScale = q.rollScale;
+        if (session.phase == Phase::Racing) {
+            accumulator += frameTime;
+            while (accumulator >= physicsDt) {
+                if (frameQuery.valid) {
+                    params.surfaceMuScale = frameQuery.muScale;
+                    params.surfaceDragScale = frameQuery.dragScale;
+                    params.surfaceRollScale = frameQuery.rollScale;
+                }
+                PhysicsStep(params, car, cmd, physicsDt);
+                accumulator -= physicsDt;
             }
-            PhysicsStep(params, car, cmd, physicsDt);
-            accumulator -= physicsDt;
+        } else {
+            accumulator = 0.0f;
         }
         cmd.gearUp = cmd.gearDown = false;
 
-        float alpha = accumulator / physicsDt;
+        float alpha = (session.phase == Phase::Racing)
+                          ? accumulator / physicsDt : 0.0f;
         Vector3 rPos = { prevPos.x + (car.pos.x - prevPos.x) * alpha,
                          prevPos.y,
                          prevPos.z + (car.pos.z - prevPos.z) * alpha };
@@ -104,6 +202,7 @@ int main()
         CameraUpdate(rig, rPos, rYaw, car.vx, car.accelLong, frameTime);
         Camera3D cam = GetCamera(rig);
 
+        // ---- render ----
         BeginDrawing();
         ClearBackground((Color){ 135, 180, 235, 255 });
         BeginMode3D(cam);
@@ -116,10 +215,49 @@ int main()
         DrawCar(meshes, rCar, params);
         EndMode3D();
 
-        DrawText(TextFormat("%.0f km/h", car.speedKmh()), 20, 20, 32, DARKBLUE);
-        DrawText(TextFormat("Gear %d  %.0f rpm", car.gear, car.rpm), 20, 56, 20, DARKGRAY);
-        DrawText(TextFormat("cam: %s  [C] cycle  [Esc] quit",
-                            CamModeName(rig.mode)), 20, 690, 16, DARKGRAY);
+        const Vector2 carXZ = { rPos.x, rPos.z };
+        switch (session.phase) {
+            case Phase::Menu:
+                DrawMenuScreen(session.menuSelection, track.name,
+                               session.record, in.gamepad);
+                break;
+            case Phase::Countdown: {
+                DrawCountdownOverlay(session.phaseTime);
+                HudRaceInfo info;
+                info.speedKmh = car.speedKmh();
+                info.rpm = car.rpm;
+                info.rpmMax = params.maxRpm;
+                info.gear = car.gear;
+                info.lapTime = 0.0f;
+                info.bestLap = session.bestLap;
+                info.record = session.record;
+                info.trackName = track.name;
+                info.camName = CamModeName(rig.mode);
+                info.gamepad = in.gamepad;
+                DrawRaceHUD(info, track, carXZ);
+                break;
+            }
+            case Phase::Racing: {
+                HudRaceInfo info;
+                info.speedKmh = car.speedKmh();
+                info.rpm = car.rpm;
+                info.rpmMax = params.maxRpm;
+                info.gear = car.gear;
+                info.lapTime = session.lapTime;
+                info.bestLap = session.bestLap;
+                info.record = session.record;
+                info.offTrack = frameQuery.valid && frameQuery.offTrack;
+                info.trackName = track.name;
+                info.camName = CamModeName(rig.mode);
+                info.gamepad = in.gamepad;
+                DrawRaceHUD(info, track, carXZ);
+                break;
+            }
+            case Phase::Finished:
+                DrawFinishScreen(session.lastLap, session.bestLap,
+                                 session.record, session.newRecord);
+                break;
+        }
         EndDrawing();
     }
 

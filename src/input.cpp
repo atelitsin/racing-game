@@ -7,6 +7,7 @@ void UpdateInput(InputState& in)
 {
     // reset edge events
     in.gearUp = in.gearDown = in.cameraToggle = in.confirm = in.back = in.reset = false;
+    in.navUp = in.navDown = false;
 
     float kbThrottle = 0.0f, kbBrake = 0.0f, kbSteer = 0.0f;
     bool kbHandbrake = false;
@@ -25,6 +26,8 @@ void UpdateInput(InputState& in)
     if (IsKeyPressed(KEY_ENTER)) in.confirm = true;
     if (IsKeyPressed(KEY_ESCAPE)) in.back = true;
     if (IsKeyPressed(KEY_R)) in.reset = true;
+    if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP)) in.navUp = true;
+    if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN)) in.navDown = true;
 
     // ---- gamepad ----
     int gp = 0;
@@ -55,6 +58,8 @@ void UpdateInput(InputState& in)
             IsGamepadButtonPressed(gp, GAMEPAD_BUTTON_MIDDLE_LEFT)) in.cameraToggle = true;
         if (IsGamepadButtonPressed(gp, GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) in.confirm = true;
         if (IsGamepadButtonPressed(gp, GAMEPAD_BUTTON_MIDDLE)) in.back = true;
+        if (IsGamepadButtonPressed(gp, GAMEPAD_BUTTON_LEFT_FACE_UP)) in.navUp = true;
+        if (IsGamepadButtonPressed(gp, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) in.navDown = true;
     }
 
     // keyboard wins when no analog gamepad activity (simple, predictable)
